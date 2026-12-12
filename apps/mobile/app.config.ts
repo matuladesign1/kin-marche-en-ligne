@@ -7,7 +7,7 @@ const base = {
   "name": "Kin Marché en ligne",
   "slug": "kin-marche-en-ligne",
   "scheme": "kinmarche",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "orientation": "portrait",
   "icon": "./assets/images/icon.png",
   "userInterfaceStyle": "automatic",

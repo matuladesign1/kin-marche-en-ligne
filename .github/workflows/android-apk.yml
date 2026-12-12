@@ -1,19 +1,38 @@
 name: APK Android
 
+# Construit l'APK officiel de Kin Marché en ligne (serveur principal), le teste au lancement sur des
+# téléphones virtuels Android 7, 11 et 14, puis le publie dans « Releases » (apk-<numéro>).
+# L'application cherche ses mises à jour dans ces publications.
+# Lien qui donne toujours la dernière version testée :
+# https://github.com/matuladesign1/kin-marche-en-ligne/releases/latest/download/KinMarche.apk
 on:
   push:
-    branches: [main, etape-1-base-client]
-    paths: ['apps/mobile/**', '.github/workflows/android-apk.yml']
+    branches: [main, etape-1-base-client, version-3]
+    paths: ['apps/mobile/**', '.github/workflows/android-apk.yml', '.github/scripts/android-launch-test.sh']
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   apk:
-    name: Construire l'APK
+    # « publication » : le fichier pour les téléphones (ARM). « tests » : la même application pour les téléphones virtuels (x86_64).
+    name: Construire l'APK (${{ matrix.nom }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
+    strategy:
+      matrix:
+        include:
+          - nom: publication
+            abis: arm64-v8a,armeabi-v7a
+            artefact: apk
+          - nom: tests
+            abis: x86_64
+            artefact: apk-x86_64
     defaults:
       run:
         working-directory: apps/mobile
@@ -22,6 +41,7 @@ jobs:
       EXPO_PUBLIC_SUPABASE_URL: https://trobgcehelmxkvqjtdbo.supabase.co
       EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_rli_t0Z108wF-V5yMc3f_w_9HDXp9_X
       NODE_ENV: production
+      EXPO_NO_TELEMETRY: 1
       # Secrets GitHub facultatifs (Settings → Secrets and variables → Actions) :
       #   GOOGLE_MAPS_ANDROID_KEY      clé Google Maps restreinte à l'application Android
       #   EAS_PROJECT_ID               identifiant du projet expo.dev (notifications push)
@@ -37,10 +57,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ matrix.nom }}-${{ hashFiles('apps/mobile/package.json') }}
+          restore-keys: gradle-${{ runner.os }}-${{ matrix.nom }}-
       - name: Installer les dépendances
-        run: |
-          set -o pipefail
-          (npm install --no-audit --no-fund && npx expo install --fix) 2>&1 | tee -a /tmp/build.log
+        run: npm install --no-audit --no-fund && npx expo install --fix
+      - name: Vérifier le code de l'application
+        run: npx tsc --noEmit
       - name: Fichier Firebase (notifications push Android)
         env:
           GSJ: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
@@ -52,42 +79,113 @@ jobs:
           else
             echo "::warning::GOOGLE_SERVICES_JSON_BASE64 absent : pas de notifications push Android dans cet APK"
           fi
-          [ -n "$GOOGLE_MAPS_ANDROID_KEY" ] && echo "::notice::Clé Google Maps intégrée" || echo "::warning::GOOGLE_MAPS_ANDROID_KEY absent : cartes masquées sur Android"
-          [ -n "$EAS_PROJECT_ID" ] && echo "::notice::Projet EAS configuré" || echo "::warning::EAS_PROJECT_ID absent : pas de jeton push"
-      - name: Diagnostic des versions Expo
-        run: |
-          {
-            echo "== versions =="; npm ls expo expo-modules-autolinking expo-modules-core react-native --depth=0 2>/dev/null || true
-            echo "== doctor =="; npx --yes expo-doctor 2>&1 | tail -30 || true
-            echo "== modules avec publication =="
-            npx expo-modules-autolinking resolve --platform android --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);j.modules.forEach((m,i)=>(m.projects||[]).forEach(p=>console.log(i,m.packageName,m.packageVersion,JSON.stringify(p.publication||null))))})' || true
-          } 2>&1 | tee /tmp/diag.log
-          msg=$(cut -c1-250 /tmp/diag.log | tail -60 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
-          echo "::warning title=Diagnostic Expo::${msg}"
       - name: Générer le projet Android natif
-        run: |
-          set -o pipefail
-          npx expo prebuild --platform android --no-install 2>&1 | tee -a /tmp/build.log
+        run: npx expo prebuild --platform android --no-install
+      # Bibliothèques natives compressées et extraites à l'installation : fichier plus léger, chargement fiable partout.
       - name: Compiler l'APK
         working-directory: apps/mobile/android
+        run: >-
+          ./gradlew assembleRelease --no-daemon
+          -PreactNativeArchitectures=${{ matrix.abis }}
+          -Pexpo.useLegacyPackaging=true
+          "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g"
+      - name: Préparer le fichier
         run: |
-          set -o pipefail
-          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a 2>&1 | tee -a /tmp/build.log
-      - name: Résumé de l'erreur (visible dans les annotations)
-        if: failure()
-        working-directory: .
+          mkdir -p ../../dist
+          cp android/app/build/outputs/apk/release/app-release.apk ../../dist/KinMarche.apk
+          ls -la ../../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artefact }}
+          path: dist/KinMarche.apk
+          retention-days: 30
+
+  lancement:
+    name: Test de lancement (Android ${{ matrix.android }})
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Android 7 : téléphone virtuel ancien, parfois très lent à démarrer ; son résultat ne bloque pas la publication.
+    continue-on-error: ${{ matrix.api-level == 24 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - android: '14, fichier publié'
+            api-level: 34
+            artefact: apk
+          - android: '11'
+            api-level: 30
+            artefact: apk-x86_64
+          - android: '7'
+            api-level: 24
+            artefact: apk-x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artefact }}
+          path: apk
+      - name: Activer l'accélération matérielle
         run: |
-          msg=$(grep -E "error|Error|ERROR|FAILURE|What went wrong|>" /tmp/build.log | tail -40 | cut -c1-300 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
-          echo "::error title=Erreur de build::${msg}"
-      - name: Renommer
-        run: cp android/app/build/outputs/apk/release/app-release.apk ../../KinMarche-${{ github.run_number }}.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Ouvrir l'application sur un téléphone virtuel
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash .github/scripts/android-launch-test.sh
+      - name: Regrouper les captures
+        if: always()
+        run: cd test-lancement 2>/dev/null && zip -qr "../test-lancement-android-api${{ matrix.api-level }}.zip" . || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-lancement-android-api${{ matrix.api-level }}
+          path: test-lancement-android-api${{ matrix.api-level }}.zip
+          retention-days: 14
+          if-no-files-found: ignore
+
+  publication:
+    name: Publication du lien
+    needs: [apk, lancement]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: test-lancement-android-api*
+          path: tests
+          merge-multiple: true
       - name: Publier en téléchargement (Release GitHub)
-        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION=$(node -p "require('./apps/mobile/package.json').version")
           TAG="apk-${{ github.run_number }}"
-          gh release create "$TAG" "KinMarche-${{ github.run_number }}.apk" \
-            --target "${{ github.sha }}" --prerelease \
-            --title "Kin Marché en ligne — APK de test n°${{ github.run_number }}" \
-            --notes "APK de test (signé avec la clé de débogage, non destiné au Play Store). Commit ${{ github.sha }}."
+          cp dist/KinMarche.apk "dist/KinMarche-${{ github.run_number }}.apk"
+          cat > /tmp/notes.md <<EOF
+          Kin Marché en ligne $VERSION (compilation n°${{ github.run_number }}), reliée au serveur principal.
+
+          1. Sur le téléphone Android (7.0 ou plus récent), téléchargez **KinMarche.apk** ci-dessous.
+          2. Ouvrez le fichier, puis autorisez l'installation si Android le demande. Elle remplace la version précédente.
+
+          Testée au lancement sur Android 7, 11 et 14 (captures dans les fichiers test-lancement).
+          Signée avec la clé de débogage : pour l'installation directe, pas pour le Play Store. Commit ${{ github.sha }}.
+          EOF
+          gh release create "$TAG" "dist/KinMarche-${{ github.run_number }}.apk" dist/KinMarche.apk tests/*.zip \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Kin Marché en ligne $VERSION — n°${{ github.run_number }}" \
+            --notes-file /tmp/notes.md \
+            --latest

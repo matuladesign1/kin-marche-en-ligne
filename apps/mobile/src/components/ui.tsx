@@ -7,6 +7,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSettings } from '@/providers/SettingsProvider';
 import { BasketLoader } from './BasketLoader';
+import { PressScale } from './motion';
 import { font, radius, spacing } from '@/lib/theme';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -53,20 +54,24 @@ export function Button({ title, onPress, variant = 'primary', icon, loading, dis
   const fg = variant === 'primary' || variant === 'danger' ? colors.onPrimary : variant === 'ghost' ? colors.primary : colors.text;
   const inactive = disabled || loading;
   return (
-    <Pressable
+    <PressScale
       accessibilityRole="button"
       accessibilityState={{ disabled: !!inactive, busy: !!loading }}
-      onPress={inactive ? undefined : onPress}
-      style={({ pressed }) => [
+      onPress={onPress}
+      disabled={!!inactive}
+      feedback="light"
+      scale={0.97}
+      dim={!inactive}
+      style={[
         styles.button,
-        { backgroundColor: bg, opacity: inactive ? 0.55 : pressed ? 0.85 : 1 },
+        { backgroundColor: bg, opacity: inactive ? 0.55 : 1 },
         variant === 'ghost' && { borderWidth: 1, borderColor: colors.border },
         style,
       ]}
     >
       {loading ? <ActivityIndicator color={fg} /> : icon ? <Ionicons name={icon} size={18} color={fg} /> : null}
       <Text maxFontSizeMultiplier={1.15} style={{ color: fg, fontSize: font.md, fontWeight: '600' }}>{title}</Text>
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -96,17 +101,20 @@ export function Card({ children, style, onPress }: { children: ReactNode; style?
   const base = [styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, style];
   if (!onPress) return <View style={base}>{children}</View>;
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [base, { opacity: pressed ? 0.9 : 1 }]}>
+    <PressScale onPress={onPress} scale={0.98} style={base}>
       {children}
-    </Pressable>
+    </PressScale>
   );
 }
 
 export function Chip({ label, active, onPress, icon }: { label: string; active?: boolean; onPress?: () => void; icon?: IconName }) {
   const { colors } = useSettings();
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
+      feedback={active ? undefined : 'select'}
+      scale={0.94}
+      dim={false}
       accessibilityRole="button"
       accessibilityState={{ selected: !!active }}
       style={[styles.chip, {
@@ -116,7 +124,7 @@ export function Chip({ label, active, onPress, icon }: { label: string; active?:
     >
       {icon ? <Ionicons name={icon} size={14} color={active ? colors.onPrimary : colors.text} /> : null}
       <Text maxFontSizeMultiplier={1.15} style={{ color: active ? colors.onPrimary : colors.text, fontSize: font.sm, fontWeight: '500' }}>{label}</Text>
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -179,7 +187,7 @@ export function Divider() {
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: 48, borderRadius: radius.md, paddingHorizontal: spacing.lg,
+    minHeight: 50, borderRadius: radius.pill, paddingHorizontal: spacing.xl,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
   },
   input: { minHeight: 48, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: spacing.md, fontSize: font.md },

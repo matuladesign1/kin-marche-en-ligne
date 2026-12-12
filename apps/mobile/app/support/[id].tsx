@@ -182,6 +182,7 @@ export default function Chat() {
     <SafeAreaView style={{ flex: 1, backgroundColor: chatBg }} edges={['left', 'right', 'bottom']}>
       <Stack.Screen
         options={{
+          headerTitleAlign: 'left',
           headerTitle: () => (
             <Row gap={10}>
               <ChatAvatar size={36} badge={false} />

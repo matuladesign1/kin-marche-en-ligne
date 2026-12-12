@@ -1,0 +1,30 @@
+diff --git a/node_modules/react-native-screens/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt b/node_modules/react-native-screens/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
+index e1ff013..b330322 100644
+--- a/node_modules/react-native-screens/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
++++ b/node_modules/react-native-screens/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
+@@ -1,8 +1,10 @@
+ package com.swmansion.rnscreens
+ 
++import android.os.Build
+ import android.util.Log
+ import com.facebook.jni.HybridData
+ import com.facebook.proguard.annotations.DoNotStrip
++import com.facebook.react.bridge.UiThreadUtil
+ import com.facebook.react.fabric.FabricUIManager
+ import java.lang.ref.WeakReference
+ import java.util.concurrent.ConcurrentHashMap
+@@ -61,7 +63,13 @@ class NativeProxy {
+ 
+         val screen = weakScreeRef.get()
+         if (screen is Screen) {
+-            screen.startRemovalTransition()
++            // Kin Marché : sur Android 7 (API 24-25), toucher aux vues hors du fil principal fermait
++            // l'application (CalledFromWrongThreadException) au retour d'un écran avec « tirer pour actualiser ».
++            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O && !UiThreadUtil.isOnUiThread()) {
++                UiThreadUtil.runOnUiThread { screen.startRemovalTransition() }
++            } else {
++                screen.startRemovalTransition()
++            }
+         } else {
+             Log.w("[RNScreens]", "Reference stored in NativeProxy for tag $screenTag no longer points to valid object.")
+         }

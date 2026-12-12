@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { Children, Fragment, useEffect, useId, useRef, type ReactNode } from 'react';
+import { Children, Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
-  Modal, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle,
+  Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, G, LinearGradient, Path, Polygon, Rect, Stop } from 'react-native-svg';
 import { font, radius, spacing } from '@/lib/theme';
 import { useSettings } from '@/providers/SettingsProvider';
+import { haptic, PressScale } from './motion';
 import { T, type IconName } from './ui';
 
 // Éléments d'interface « plateforme professionnelle » : blocs blancs sans bordure,
@@ -99,8 +100,8 @@ export function IconTile({ icon, label, count, onPress, color, width = '20%', cu
 }) {
   const { colors } = useSettings();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={count ? `${label} (${count})` : label}
-      style={({ pressed }) => [styles.tile, { width, opacity: pressed ? 0.6 : 1 }]}>
+    <PressScale onPress={onPress} scale={0.9} accessibilityLabel={count ? `${label} (${count})` : label}
+      style={[styles.tile, { width }]}>
       <View>
         {custom ?? <Ionicons name={icon ?? 'ellipse-outline'} size={28} color={color ?? colors.text} />}
         <CountBadge count={count ?? 0} style={styles.tileBadge} />
@@ -108,7 +109,7 @@ export function IconTile({ icon, label, count, onPress, color, width = '20%', cu
       {/* Césure propre (trait d'union) si un mot ne tient pas sur la largeur de la tuile. */}
       <Text maxFontSizeMultiplier={1.15} numberOfLines={2} android_hyphenationFrequency="normal"
         style={{ fontSize: font.xs, lineHeight: 16, textAlign: 'center', color: colors.text }}>{label}</Text>
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -180,39 +181,63 @@ export function WheelIcon({ size = 28 }: { size?: number }) {
 export function FilterChip({ label, icon, iconColor, active, onPress }: { label: string; icon?: IconName; iconColor?: string; active?: boolean; onPress?: () => void }) {
   const { colors } = useSettings();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: !!active }}
+    <PressScale onPress={onPress} feedback={active ? undefined : 'select'} scale={0.94} dim={false} accessibilityState={{ selected: !!active }}
       style={[styles.filterChip, {
         backgroundColor: active ? colors.surface : colors.surfaceAlt,
         borderColor: active ? colors.text : 'transparent',
       }]}>
       {icon ? <Ionicons name={icon} size={14} color={iconColor ?? colors.primary} /> : null}
       <Text maxFontSizeMultiplier={1.15} style={{ color: colors.text, fontSize: font.sm, fontWeight: active ? '700' : '500' }}>{label}</Text>
-    </Pressable>
+    </PressScale>
   );
 }
 
-/** Onglets texte avec soulignement (haut de l'accueil). L'onglet actif est toujours ramené à l'écran. */
+/**
+ * Onglets texte avec soulignement (haut de l'accueil). L'onglet actif est toujours ramené à l'écran.
+ * Version 3.0 : le trait rouge glisse d'un onglet à l'autre avec un ressort.
+ */
 export function TopTabs<K extends string>({ tabs, value, onChange }: { tabs: { key: K; label: string }[]; value: K; onChange: (k: K) => void }) {
   const { colors } = useSettings();
   const scroll = useRef<ScrollView>(null);
-  const xs = useRef<Partial<Record<K, number>>>({});
-  const reveal = (k: K) => {
-    const x = xs.current[k];
-    if (x !== undefined) scroll.current?.scrollTo({ x: Math.max(0, x - spacing.lg), animated: true });
+  const xs = useRef<Partial<Record<K, { x: number; w: number }>>>({});
+  const [ready, setReady] = useState(false);
+  const left = useRef(new Animated.Value(0)).current;
+  const width = useRef(new Animated.Value(0)).current;
+  const placed = useRef(false);
+  const place = (k: K) => {
+    const m = xs.current[k];
+    if (!m) return;
+    const w = m.w * 0.7;
+    const x = m.x + (m.w - w) / 2;
+    if (!placed.current) {
+      left.setValue(x); width.setValue(w); placed.current = true; setReady(true);
+      return;
+    }
+    Animated.parallel([
+      Animated.spring(left, { toValue: x, useNativeDriver: false, speed: 16, bounciness: 6 }),
+      Animated.spring(width, { toValue: w, useNativeDriver: false, speed: 16, bounciness: 6 }),
+    ]).start();
   };
-  useEffect(() => { reveal(value); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reveal = (k: K) => {
+    const m = xs.current[k];
+    if (m !== undefined) scroll.current?.scrollTo({ x: Math.max(0, m.x - spacing.lg), animated: true });
+  };
+  useEffect(() => { reveal(value); place(value); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.topTabs}>
       {tabs.map((tb) => {
         const active = tb.key === value;
         return (
-          <Pressable key={tb.key} onPress={() => onChange(tb.key)} accessibilityRole="tab" accessibilityState={{ selected: active }} style={styles.topTab}
-            onLayout={(e) => { xs.current[tb.key] = e.nativeEvent.layout.x; if (active) reveal(tb.key); }}>
+          <Pressable key={tb.key} onPress={() => { if (!active) haptic.select(); onChange(tb.key); }} accessibilityRole="tab" accessibilityState={{ selected: active }} style={styles.topTab}
+            onLayout={(e) => { xs.current[tb.key] = { x: e.nativeEvent.layout.x, w: e.nativeEvent.layout.width }; if (active) { reveal(tb.key); place(tb.key); } }}>
             <Text maxFontSizeMultiplier={1.15} style={{ color: colors.text, fontSize: active ? 18 : 15, fontWeight: active ? '800' : '700' }}>{tb.label}</Text>
-            <View style={[styles.topTabBar, { backgroundColor: active ? colors.primary : 'transparent' }]} />
+            <View style={styles.topTabBar} />
           </Pressable>
         );
       })}
+      {ready ? (
+        <Animated.View pointerEvents="none" style={[styles.topTabSlider, { backgroundColor: colors.primary, left, width }]} />
+      ) : null}
     </ScrollView>
   );
 }
@@ -234,7 +259,7 @@ export function OptionSheet<V extends string>({ visible, title, options, selecte
           {options.map((o) => {
             const on = o.value === selected;
             return (
-              <Pressable key={o.value} disabled={o.disabled} onPress={() => { onSelect(o.value); onClose(); }}
+              <Pressable key={o.value} disabled={o.disabled} onPress={() => { if (!on) haptic.select(); onSelect(o.value); onClose(); }}
                 accessibilityRole="radio" accessibilityState={{ selected: on, disabled: !!o.disabled }}
                 style={({ pressed }) => [styles.sheetRow, { opacity: o.disabled ? 0.45 : 1, backgroundColor: pressed ? colors.surfaceAlt : 'transparent' }]}>
                 {o.left}
@@ -257,7 +282,7 @@ const styles = StyleSheet.create({
   panelPadded: { padding: spacing.lg, gap: spacing.md },
   panelHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   headerAction: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  group: { borderRadius: radius.md, overflow: 'hidden', marginHorizontal: spacing.md },
+  group: { borderRadius: radius.lg, overflow: 'hidden', marginHorizontal: spacing.md },
   groupTitle: { marginHorizontal: spacing.md + spacing.lg, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 },
   groupFooter: { marginHorizontal: spacing.md + spacing.lg, marginTop: 6 },
   separator: { height: StyleSheet.hairlineWidth, marginLeft: spacing.lg },
@@ -270,8 +295,9 @@ const styles = StyleSheet.create({
   topTabs: { gap: 20, paddingHorizontal: spacing.lg, alignItems: 'flex-end' },
   topTab: { alignItems: 'center', gap: 4 },
   topTabBar: { height: 3, width: '70%', borderRadius: 2 },
+  topTabSlider: { position: 'absolute', bottom: 0, height: 3, borderRadius: 2 },
   sheetBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
-  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: spacing.sm, paddingBottom: spacing.lg },
-  sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginBottom: spacing.md },
+  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: spacing.sm, paddingBottom: spacing.lg },
+  sheetHandle: { alignSelf: 'center', width: 36, height: 5, borderRadius: 2, marginBottom: spacing.md },
   sheetRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.xl, minHeight: 56, paddingVertical: 8 },
 });

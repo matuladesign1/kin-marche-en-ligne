@@ -78,6 +78,13 @@ function Navigator() {
           headerTitleStyle: { fontWeight: '700' },
           contentStyle: { backgroundColor: colors.background },
           headerBackTitle: t('common.close'),
+          // Version 3.0 : transitions de l'iPhone (l'écran arrive de la droite, le précédent recule
+          // légèrement), retour par glissement du bord, en-tête sans ombre.
+          animation: 'ios_from_right',
+          gestureEnabled: true,
+          fullScreenGestureEnabled: true,
+          headerShadowVisible: false,
+          headerTitleAlign: 'center',
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />

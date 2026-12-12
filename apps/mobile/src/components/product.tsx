@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { memo } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Animated, FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { useAddToCart } from '@/hooks/data';
 import { errorMessage } from '@/lib/errors';
 import { formatQty } from '@/lib/format';
@@ -11,6 +11,7 @@ import { radius, spacing } from '@/lib/theme';
 import type { CatalogItem } from '@/lib/types';
 import { useAuth } from '@/providers/AuthProvider';
 import { useSettings } from '@/providers/SettingsProvider';
+import { FadeIn, haptic, PressScale, useBounce, useFirstAppearance } from './motion';
 import { EmptyState, Row, SectionHeader, T } from './ui';
 import { VerifiedBadge } from './VerifiedBadge';
 
@@ -19,7 +20,7 @@ export function useAddToCartFlow() {
   const { t } = useSettings();
   const add = useAddToCart();
 
-  const run = (item: CatalogItem, quantity = item.min_quantity) => {
+  const run = (item: CatalogItem, quantity = item.min_quantity, onAdded?: () => void) => {
     if (!session) {
       router.push('/(auth)/sign-in');
       return;
@@ -27,6 +28,8 @@ export function useAddToCartFlow() {
     add.mutate(
       { inventoryId: item.inventory_id, quantity },
       {
+        // Ajout confirmé : petit retour haptique de réussite (et rebond de l'icône sur la carte).
+        onSuccess: () => { haptic.success(); onAdded?.(); },
         onError: (e) => {
           if ((e as Error).message === 'CART_OTHER_STORE') {
             Alert.alert(t('cart.title'), t('product.otherStore'), [
@@ -72,11 +75,15 @@ export const ProductCard = memo(function ProductCard({ item, width }: { item: Ca
   const { run, pending } = useAddToCartFlow();
   const name = localized(item.name_i18n, language, item.name);
   const off = discountPercent(item);
+  const first = useFirstAppearance(item.inventory_id);
+  const bounce = useBounce();
   return (
-    <Pressable
+    <FadeIn skip={!first} style={{ width: width ?? '100%', flexGrow: 1 }}>
+    <PressScale
       onPress={() => router.push(`/product/${item.inventory_id}`)}
       accessibilityLabel={`${name}, ${money(item.effective_price_usd)}`}
-      style={({ pressed }) => [styles.card, { width: width ?? '100%', backgroundColor: colors.surface, opacity: pressed ? 0.92 : 1 }]}
+      scale={0.965}
+      style={[styles.card, { width: '100%', backgroundColor: colors.surface }]}
     >
       <View style={[styles.imageWrap, { backgroundColor: colors.surfaceAlt }]}>
         {item.image_url ? (
@@ -90,17 +97,21 @@ export const ProductCard = memo(function ProductCard({ item, width }: { item: Ca
             <T size="sm" weight="700" color="#FFFFFF">{t('product.outOfStock')}</T>
           </View>
         ) : (
-          <Pressable
-            onPress={() => run(item)}
+          <PressScale
+            onPress={() => run(item, item.min_quantity, bounce.run)}
             disabled={pending}
             hitSlop={6}
-            accessibilityRole="button"
+            scale={0.82}
+            dim={false}
+            feedback="light"
             accessibilityLabel={t('product.addToCart')}
             style={[styles.cartBtn, { backgroundColor: colors.surface, opacity: pending ? 0.6 : 1 }]}
           >
-            <Ionicons name="cart-outline" size={16} color={colors.primary} />
+            <Animated.View style={{ transform: [{ scale: bounce.scale }] }}>
+              <Ionicons name="cart-outline" size={16} color={colors.primary} />
+            </Animated.View>
             <Ionicons name="add" size={10} color={colors.primary} style={styles.cartPlus} />
-          </Pressable>
+          </PressScale>
         )}
       </View>
       <View style={styles.body}>
@@ -141,7 +152,8 @@ export const ProductCard = memo(function ProductCard({ item, width }: { item: Ca
           </T>
         </Row>
       </View>
-    </Pressable>
+    </PressScale>
+    </FadeIn>
   );
 });
 
@@ -186,7 +198,7 @@ export function QuantityStepper({ value, step, min, max, onChange, disabled }: {
       <Pressable
         accessibilityLabel="-"
         disabled={disabled}
-        onPress={() => onChange(round(value - step < min ? 0 : value - step))}
+        onPress={() => { haptic.select(); onChange(round(value - step < min ? 0 : value - step)); }}
         style={styles.stepBtn}
       >
         <Ionicons name={value - step < min ? 'trash-outline' : 'remove'} size={18} color={colors.text} />
@@ -195,7 +207,7 @@ export function QuantityStepper({ value, step, min, max, onChange, disabled }: {
       <Pressable
         accessibilityLabel="+"
         disabled={disabled || value + step > max}
-        onPress={() => onChange(round(value + step))}
+        onPress={() => { haptic.select(); onChange(round(value + step)); }}
         style={[styles.stepBtn, { opacity: value + step > max ? 0.3 : 1 }]}
       >
         <Ionicons name="add" size={18} color={colors.text} />
@@ -205,7 +217,7 @@ export function QuantityStepper({ value, step, min, max, onChange, disabled }: {
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radius.md, overflow: 'hidden', flexGrow: 1 },
+  card: { borderRadius: radius.lg, overflow: 'hidden', flexGrow: 1 },
   imageWrap: { aspectRatio: 1, width: '100%', alignItems: 'center', justifyContent: 'center' },
   body: { paddingHorizontal: spacing.sm, paddingTop: 6, paddingBottom: 10, gap: 3 },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 3, borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1 },

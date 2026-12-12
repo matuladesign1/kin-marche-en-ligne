@@ -16,6 +16,7 @@ import { localized } from '@/lib/i18n';
 import { radius, spacing } from '@/lib/theme';
 import type { Store } from '@/lib/types';
 import { useSettings } from '@/providers/SettingsProvider';
+import { FadeIn } from '@/components/motion';
 
 type HomeTab = 'products' | 'promos' | 'stores' | 'local';
 
@@ -274,16 +275,16 @@ export default function Home() {
         header={
           <View style={{ gap: spacing.md }}>
             {top}
-            {tab === 'products' ? productExtras : null}
+            {tab === 'products' ? <FadeIn>{productExtras}</FadeIn> : null}
             {tab === 'promos' ? (
-              <View style={{ paddingHorizontal: spacing.md }}>
+              <FadeIn style={{ paddingHorizontal: spacing.md }}>
                 {intro(<Ionicons name="pricetags" size={30} color={colors.primary} />, t('home.promosTitle'), t('home.promosText'))}
-              </View>
+              </FadeIn>
             ) : null}
             {tab === 'local' ? (
-              <View style={{ paddingHorizontal: spacing.md }}>
+              <FadeIn style={{ paddingHorizontal: spacing.md }}>
                 {intro(<FlagCD width={36} />, t('home.localTitle'), t('home.localText'))}
-              </View>
+              </FadeIn>
             ) : null}
           </View>
         }
@@ -298,18 +299,18 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   search: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderWidth: 2, borderRadius: 12,
-    paddingLeft: 4, paddingRight: 4, minHeight: 44,
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderWidth: 2, borderRadius: 23,
+    paddingLeft: 5, paddingRight: 5, minHeight: 46,
   },
-  photoPill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 8, paddingHorizontal: 8, height: 34 },
+  photoPill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 17, paddingHorizontal: 8, height: 34 },
   searchText: { flex: 1, alignSelf: 'stretch', justifyContent: 'center' },
-  searchBtn: { width: 46, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  searchBtn: { width: 46, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   storeLine: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingVertical: 2 },
   hScroll: { gap: spacing.sm, paddingHorizontal: spacing.md },
   shortcut: { width: 138, minHeight: 48, borderRadius: radius.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: 10 },
   shortcutIcon: { width: 28, alignItems: 'center' },
   tile: { width: 108, borderRadius: radius.sm, padding: 6, gap: 6 },
-  tileImage: { width: '100%', aspectRatio: 1, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  tileImage: { width: '100%', aspectRatio: 1, borderRadius: 10, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   pricePill: { position: 'absolute', bottom: 5, alignSelf: 'center', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
   intro: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radius.md, padding: spacing.lg },
   storeCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radius.md, padding: spacing.md, borderWidth: 2 },
