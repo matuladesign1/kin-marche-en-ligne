@@ -81,14 +81,22 @@ jobs:
           fi
       - name: Générer le projet Android natif
         run: npx expo prebuild --platform android --no-install
-      # Bibliothèques natives compressées et extraites à l'installation : fichier plus léger, chargement fiable partout.
+      # Format standard d'Android (bibliothèques natives non compressées, comme la version 2.0.0 n°35) :
+      # l'APK compressé de la n°36 a été refusé à l'installation sur un vrai téléphone (« package non valide »).
       - name: Compiler l'APK
         working-directory: apps/mobile/android
         run: >-
           ./gradlew assembleRelease --no-daemon
           -PreactNativeArchitectures=${{ matrix.abis }}
-          -Pexpo.useLegacyPackaging=true
           "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g"
+      - name: Vérifier le fichier (signature, alignement, contenu)
+        run: |
+          set -e
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | grep -E "Verified|Signer #1 certificate SHA-256|Number of signers"
+          "$BT/zipalign" -c -P 16 4 "$APK" && echo "Alignement 16 Ko : OK" || echo "::warning::Bibliothèques non alignées sur 16 Ko"
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion|native-code" 
       - name: Préparer le fichier
         run: |
           mkdir -p ../../dist
@@ -111,9 +119,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - android: '14, fichier publié'
+          - android: '14'
             api-level: 34
-            artefact: apk
+            artefact: apk-x86_64
           - android: '11'
             api-level: 30
             artefact: apk-x86_64
